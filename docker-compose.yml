@@ -1,0 +1,87 @@
+name: mini-cloud
+
+services:
+ 
+  #MQTT Broker
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    networks:
+      - cloud_net
+    restart: unless-stopped
+ 
+  #InfluxDB
+  influxdb:
+    image: influxdb:2.9
+    container_name: influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE:     setup
+      DOCKER_INFLUXDB_INIT_USERNAME: albatros
+      DOCKER_INFLUXDB_INIT_PASSWORD: cotillescar
+      DOCKER_INFLUXDB_INIT_ORG:      mini-project
+      DOCKER_INFLUXDB_INIT_BUCKET:   mini-cloud
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: "mini-cloud-token-12345"   #token d'initialisation, doit correspondre à celui de Grafana
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+      - influxdb_config:/etc/influxdb2
+    networks:
+      - cloud_net
+    restart: unless-stopped
+ 
+  #Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER:     albatros
+      GF_SECURITY_ADMIN_PASSWORD: cotillescar
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - influxdb
+    networks:
+      - cloud_net
+    restart: unless-stopped
+    #Sensor
+  sensor:
+    build: ./sensor
+    container_name: sensor
+    depends_on:
+      - mosquitto
+    networks:
+      - cloud_net
+    restart: unless-stopped
+
+  #Subscriber (MQTT → InfluxDB)
+  subscriber:
+    build: ./subscriber
+    container_name: subscriber
+    depends_on:
+      - mosquitto
+      - influxdb
+    networks:
+      - cloud_net
+    restart: unless-stopped
+ 
+volumes:
+  mosquitto_data:
+  mosquitto_log:
+  influxdb_data:
+  influxdb_config:
+  grafana_data:
+ 
+networks:
+  cloud_net:
+    driver: bridge
